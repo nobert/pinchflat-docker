@@ -49,6 +49,18 @@ Elixir/OTP builder, ffmpeg, Deno, yt-dlp, apprise via pipx). The two stages are:
 The app listens on port 8945 and keeps its config in `/config` (see the upstream
 README for the runtime configuration).
 
+### FFmpeg pin
+
+The bundled ffmpeg comes from a pinned `yt-dlp/FFmpeg-Builds` monthly autobuild
+(`autobuild-2026-11-29-21-54`, ffmpeg N-129398). Upstream pinned
+`autobuild-2024-07-30-14-10` as a workaround for SIGILL crashes on pre-2013
+CPUs ([kieraneglin/pinchflat#347](https://github.com/kieraneglin/pinchflat/issues/347)),
+but that release has since been deleted from the project, so this repo pins the
+latest monthly autobuild that still exists; the pre-2013 CPU concern does not
+apply to the cluster nodes running pinchflat. `yt-dlp/FFmpeg-Builds` only keeps
+about a year of monthly autobuilds — when the pin 404s, bump it to the newest
+monthly `autobuild-*` release (see `Dockerfile`).
+
 ## Building a different pinchflat ref
 
 ```bash
