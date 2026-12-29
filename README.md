@@ -1,0 +1,73 @@
+# pinchflat-docker
+
+Builds [pinchflat](https://github.com/kieraneglin/pinchflat) — "your next YouTube media
+manager" — as a Docker image and publishes it to the GitHub Container Registry:
+
+```
+ghcr.io/nobert/pinchflat-docker:latest
+```
+
+## Why this repo exists
+
+The upstream image (`ghcr.io/kieraneglin/pinchflat`) ships Debian bookworm packages
+with known CVEs, and no upstream release fixes them yet. This image is a rebuild of
+the same pinchflat release with the current bookworm / bookworm-security package
+versions: the runtime stage runs `apt-get upgrade` before installing its packages, so
+the rootfs packages (perl-base, zlib1g, libgnutls30, ...), the installed ones
+(libssl3, libbrotli1, openssh-client, ...) and the `certifi` in the apprise venv all
+land at their current archive versions. The pinchflat application code is unchanged —
+it is built from the upstream source at the release tag.
+
+## What the workflow does
+
+`.github/workflows/build-image.yml` builds `Dockerfile` with Docker Buildx and pushes
+to GHCR using the workflow's `GITHUB_TOKEN` (no extra secrets needed — the repo needs
+`packages: write`, which the workflow grants itself):
+
+| Trigger | Result |
+| --- | --- |
+| push to `main` | publishes `:main`, `:sha-<commit>` |
+| push of a `v*.*.*` tag | publishes `:v1.2.3`-style semver tags + `:1.2`, `:1` |
+| pull request | builds only (no push), to verify a ref bump |
+| manual dispatch (`workflow_dispatch`) | builds any `pinchflat_ref` (branch or tag) on demand |
+
+`.github/workflows/release-image.yml` (manual, `workflow_dispatch`) resolves the
+**latest published pinchflat release** via the GitHub API and builds an image from that
+exact tag, publishing it as `ghcr.io/nobert/pinchflat-docker:<version>` (the release
+tag's leading `v` stripped, e.g. `2025.9.26`) with matching OCI version/source labels —
+and moves **`:latest` to it**. So stable images track pinchflat releases; the `:main`
+and `:sha-*` tags from build-image.yml keep tracking the `master` branch.
+
+The image follows the upstream `docker/selfhosted.Dockerfile` (Debian bookworm base,
+Elixir/OTP builder, ffmpeg, Deno, yt-dlp, apprise via pipx). The two stages are:
+
+1. **builder** — clones `https://github.com/kieraneglin/pinchflat.git` at the
+   requested ref and runs `mix release` (assets compiled with yarn).
+2. **runtime** — `debian:bookworm-*` slim with `apt-get upgrade` applied, the pinchflat
+   release in `/app`, plus ffmpeg/ffprobe, Deno, yt-dlp and apprise.
+
+The app listens on port 8945 and keeps its config in `/config` (see the upstream
+README for the runtime configuration).
+
+## Building a different pinchflat ref
+
+```bash
+gh workflow run build-image.yml -f pinchflat_ref=<branch-or-tag>
+```
+
+or override the source directly when building by hand:
+
+```bash
+docker build \
+  --build-arg PINCHFLAT_REPO=https://github.com/kieraneglin/pinchflat.git \
+  --build-arg PINCHFLAT_REF=<branch-or-tag> \
+  -t pinchflat .
+```
+
+## Deployment
+
+The casapup cluster deployment (`git.pup.best/casapup/media-apps`,
+`apps/pinchflat/statefulset.yaml`) consumes `ghcr.io/nobert/pinchflat-docker`
+untagged — i.e. `:latest`, the same pinning style as the upstream image it
+replaced. `:latest` is owned by `release-image.yml` and tracks pinchflat
+releases, so bump it by re-running that workflow after an upstream release.

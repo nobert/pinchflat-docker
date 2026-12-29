@@ -1,0 +1,70 @@
+name: release-image
+
+# Builds an image from the latest published pinchflat release
+# (https://github.com/kieraneglin/pinchflat/releases), tags it with the
+# matching version (the tag's leading "v" stripped) and moves :latest to it —
+# this workflow owns :latest, so stable images track pinchflat releases while
+# build-image.yml's :main / :sha-* tags track the master branch.
+# Manual only for now.
+
+on:
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  PINCHFLAT_REPO: kieraneglin/pinchflat
+
+jobs:
+  release-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Resolve the latest pinchflat release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(gh api "repos/${PINCHFLAT_REPO}/releases/latest" --jq .tag_name) || {
+            echo "::error::could not resolve the latest release of ${PINCHFLAT_REPO} (no published release?)" >&2
+            exit 1
+          }
+          version=${tag#v}
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "Latest pinchflat release: $tag -> image tag $version"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to the container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the release image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.release.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          labels: |
+            org.opencontainers.image.version=${{ steps.release.outputs.version }}
+            org.opencontainers.image.source=https://github.com/${{ env.PINCHFLAT_REPO }}/releases/tag/${{ steps.release.outputs.tag }}
+          build-args: |
+            PINCHFLAT_REPO=https://github.com/${{ env.PINCHFLAT_REPO }}.git
+            PINCHFLAT_REF=${{ steps.release.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
