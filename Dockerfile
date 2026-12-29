@@ -154,8 +154,10 @@ RUN apt-get update -y && \
     export PIPX_BIN_DIR=/usr/local/bin && \
     pipx install apprise && \
     # CVE remediation evidence: record the certifi version that landed in the
-    # apprise venv (the upstream image ships an old certifi)
-    /opt/pipx/venvs/apprise/bin/pip show certifi && \
+    # apprise venv (the upstream image ships an old certifi). pipx 1.1.0
+    # creates the venv with --without-pip, so query through the venv python
+    # rather than a pip binary.
+    /opt/pipx/venvs/apprise/bin/python -c "import certifi; print('certifi', certifi.__version__)" && \
     # yt-dlp
     curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o /usr/local/bin/yt-dlp && \
     chmod a+rx /usr/local/bin/yt-dlp && \
