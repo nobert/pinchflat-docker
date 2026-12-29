@@ -2,7 +2,7 @@
 #
 # Builds pinchflat (https://github.com/kieraneglin/pinchflat, "your next YouTube
 # media manager") into a container image, mirroring the upstream
-# docker/selfhosted.Dockerfile with two deliberate changes:
+# docker/selfhosted.Dockerfile with three deliberate changes:
 #
 #   1. the pinchflat source is cloned here at PINCHFLAT_REF (a branch or a tag)
 #      instead of being expected as the build context, so CI can build any
@@ -15,6 +15,10 @@
 #      release that fixes the CVEs found in it, so this rebuild picks up the
 #      Debian security updates (libssl3, libbrotli1, libgnutls30, perl-base,
 #      openssh-client, zlib1g) and a current certifi in the apprise venv.
+#   3. the tailwind/esbuild binaries for `mix assets.deploy` are pre-staged
+#      with curl, because the pinned Elixir tailwind/esbuild libraries validate
+#      TLS with a hardcoded depth limit that the current github.com /
+#      registry.npmjs.org certificate chains exceed (see the Dockerfile).
 #
 # The pinchflat application code itself is unchanged - it is built from the
 # upstream source at the requested ref.
@@ -81,6 +85,30 @@ ENV ERL_FLAGS="+JPperf true"
 # compile-time config files are in place before deps.compile, as upstream.
 RUN mix deps.get --only $MIX_ENV
 RUN mix deps.compile
+
+# Pre-stage the tailwind/esbuild binaries that `mix assets.deploy` would
+# otherwise download itself. The pinned tailwind 0.2.2 / esbuild 0.10.0
+# libraries validate TLS with a hardcoded `depth: 2`, which fails against
+# the depth-3 certificate chains github.com and registry.npmjs.org serve
+# (phoenixframework/tailwind#144); curl validates them fine. Both mix tasks
+# skip their download when the binary is already present in _build. The
+# versions match config.exs at the pinchflat refs built here (tailwind
+# 3.4.3, esbuild 0.17.11) - bump both when building a ref that pins
+# different versions.
+RUN set -eux; \
+    case "${TARGETPLATFORM:-linux/amd64}" in \
+      linux/amd64) asset_target=linux-x64;   esbuild_pkg=@esbuild/linux-x64 ;; \
+      linux/arm64) asset_target=linux-arm64; esbuild_pkg=@esbuild/linux-arm64 ;; \
+      *) echo "unsupported TARGETPLATFORM: ${TARGETPLATFORM}" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /src/_build; \
+    curl -sSL "https://github.com/tailwindlabs/tailwindcss/releases/download/v3.4.3/tailwindcss-${asset_target}" \
+      -o "/src/_build/tailwind-${asset_target}"; \
+    chmod 0755 "/src/_build/tailwind-${asset_target}"; \
+    curl -sSL "https://registry.npmjs.org/${esbuild_pkg}/-/${asset_target}-0.17.11.tgz" \
+      -o /tmp/esbuild.tgz; \
+    tar -xzf /tmp/esbuild.tgz -C /tmp package/bin/esbuild; \
+    install -m 0755 /tmp/package/bin/esbuild "/src/_build/esbuild-${asset_target}"
 
 # Compile assets
 RUN yarn --cwd assets install && mix assets.deploy && mix compile

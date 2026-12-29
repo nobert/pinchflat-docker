@@ -61,6 +61,20 @@ apply to the cluster nodes running pinchflat. `yt-dlp/FFmpeg-Builds` only keeps
 about a year of monthly autobuilds — when the pin 404s, bump it to the newest
 monthly `autobuild-*` release (see `Dockerfile`).
 
+### Asset build binaries
+
+`mix assets.deploy` compiles the frontend with the `tailwind` and `esbuild`
+Elixir libraries, which each download a CLI binary at build time. The pinned
+versions (tailwind 0.2.2, esbuild 0.10.0 — per pinchflat's `mix.lock`) validate
+TLS with a hardcoded `depth: 2`, which fails against the depth-3 certificate
+chains `github.com` and `registry.npmjs.org` currently serve
+([phoenixframework/tailwind#144](https://github.com/phoenixframework/tailwind/issues/144)).
+The Dockerfile therefore pre-stages `tailwindcss` v3.4.3 and `esbuild` 0.17.11
+(the versions pinchflat's `config.exs` configures) with `curl` into `_build/`,
+where the mix tasks pick them up and skip their own downloads. When building a
+pinchflat ref whose `config.exs` pins different versions, bump both in the
+Dockerfile's pre-stage step.
+
 ## Building a different pinchflat ref
 
 ```bash
