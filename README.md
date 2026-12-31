@@ -31,12 +31,14 @@ to GHCR using the workflow's `GITHUB_TOKEN` (no extra secrets needed — the rep
 | pull request | builds only (no push), to verify a ref bump |
 | manual dispatch (`workflow_dispatch`) | builds any `pinchflat_ref` (branch or tag) on demand |
 
-`.github/workflows/release-image.yml` (manual, `workflow_dispatch`) resolves the
-**latest published pinchflat release** via the GitHub API and builds an image from that
-exact tag, publishing it as `ghcr.io/nobert/pinchflat-docker:<version>` (the release
-tag's leading `v` stripped, e.g. `2025.9.26`) with matching OCI version/source labels —
-and moves **`:latest` to it**. So stable images track pinchflat releases; the `:main`
-and `:sha-*` tags from build-image.yml keep tracking the `master` branch.
+`.github/workflows/release-image.yml` polls the **latest published pinchflat release**
+via the GitHub API every 24 hours and can also be run manually (`workflow_dispatch`).
+It builds an image from that exact tag, publishing it as
+`ghcr.io/nobert/pinchflat-docker:<version>` (the release tag's leading `v` stripped, e.g.
+`2025.9.26`) with matching OCI version/source labels — and moves **`:latest` to it**.
+Scheduled runs skip the build when that version tag already exists in GHCR; a manual
+dispatch forces a rebuild. So stable images track pinchflat releases automatically;
+the `:main` and `:sha-*` tags from build-image.yml keep tracking the `master` branch.
 
 The image follows the upstream `docker/selfhosted.Dockerfile` (Debian bookworm base,
 Elixir/OTP builder, ffmpeg, Deno, yt-dlp, apprise via pipx). The two stages are:
@@ -95,5 +97,5 @@ docker build \
 The casapup cluster deployment (`git.pup.best/casapup/media-apps`,
 `apps/pinchflat/statefulset.yaml`) consumes `ghcr.io/nobert/pinchflat-docker`
 untagged — i.e. `:latest`, the same pinning style as the upstream image it
-replaced. `:latest` is owned by `release-image.yml` and tracks pinchflat
-releases, so bump it by re-running that workflow after an upstream release.
+replaced. `:latest` is owned by `release-image.yml` and tracks pinchflat releases;
+the daily poll updates it automatically, and the workflow can also be re-run manually.
